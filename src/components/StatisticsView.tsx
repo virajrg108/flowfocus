@@ -25,7 +25,7 @@ interface DayFloatingSegment {
 }
 
 export const StatisticsView: React.FC<StatisticsViewProps> = ({ sessions }) => {
-  const [period, setPeriod] = useState<PeriodMode>('week');
+  const [period, setPeriod] = useState<PeriodMode>('day');
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
   const [hoverInfo, setHoverInfo] = useState<string | null>(null);
 
@@ -625,14 +625,14 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({ sessions }) => {
               </div>
 
               {/* 53x7 Grid */}
-              <div className="flex-1 grid grid-cols-53 gap-[3px]">
+              <div className="flex-1 grid grid-cols-53 gap-[3px] p-0.5">
                 {heatmapWeeks.map((week, wIdx) => (
                   <div key={wIdx} className="grid grid-rows-7 gap-[3px]">
                     {week.map((cell) => (
                       <div
                         key={cell.key}
                         title={`${cell.key}: ${formatDurationSummary(cell.seconds).text}`}
-                        className="w-full aspect-square rounded-[3px] transition-transform hover:scale-125"
+                        className="w-full aspect-square rounded-[3px] transition-[filter,box-shadow] hover:brightness-125 hover:ring-1 hover:ring-[var(--text-muted)]"
                         style={{ backgroundColor: getHeatColor(cell.seconds) }}
                       />
                     ))}

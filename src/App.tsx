@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from './lib/firebase';
 import {
@@ -33,6 +34,32 @@ import { TaskPickerModal } from './components/TaskPickerModal';
 import { StatisticsView } from './components/StatisticsView';
 import { SettingsView } from './components/SettingsView';
 import { AuthPages } from './components/AuthPages';
+import { PipTimerContent } from './components/PipTimerContent';
+
+interface DocumentPictureInPictureAPI {
+  requestWindow: (options?: { width?: number; height?: number }) => Promise<Window>;
+}
+
+function copyStylesToWindow(sourceDoc: Document, targetDoc: Document) {
+  targetDoc.head.innerHTML = '';
+  for (const sheet of Array.from(sourceDoc.styleSheets)) {
+    try {
+      const rules = Array.from(sheet.cssRules)
+        .map((rule) => rule.cssText)
+        .join('\n');
+      const styleEl = targetDoc.createElement('style');
+      styleEl.textContent = rules;
+      targetDoc.head.appendChild(styleEl);
+    } catch {
+      if (sheet.href) {
+        const link = targetDoc.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = sheet.href;
+        targetDoc.head.appendChild(link);
+      }
+    }
+  }
+}
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -48,6 +75,7 @@ export function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [pipWindow, setPipWindow] = useState<Window | null>(null);
 
   // Timer state
   const [phase, setPhase] = useState<TimerPhase>('focus');
@@ -112,7 +140,80 @@ export function App() {
     if (metaTheme) {
       metaTheme.setAttribute('content', settings.theme === 'dark' ? '#12111d' : '#f5f5fa');
     }
-  }, [settings.theme]);
+    if (pipWindow && !pipWindow.closed) {
+      if (settings.theme === 'dark') {
+        pipWindow.document.documentElement.classList.add('dark');
+      } else {
+        pipWindow.document.documentElement.classList.remove('dark');
+      }
+    }
+  }, [settings.theme, pipWindow]);
+
+  // Monitor PiP / popup window closure and clean up on unmount
+  useEffect(() => {
+    if (!pipWindow) return;
+    const handleClose = () => setPipWindow(null);
+    pipWindow.addEventListener('pagehide', handleClose);
+    const interval = window.setInterval(() => {
+      if (pipWindow.closed) {
+        setPipWindow(null);
+      }
+    }, 500);
+    return () => {
+      pipWindow.removeEventListener('pagehide', handleClose);
+      window.clearInterval(interval);
+    };
+  }, [pipWindow]);
+
+  useEffect(() => {
+    return () => {
+      if (pipWindow && !pipWindow.closed) {
+        pipWindow.close();
+      }
+    };
+  }, [pipWindow]);
+
+  const handleTogglePip = async () => {
+    if (pipWindow && !pipWindow.closed) {
+      pipWindow.close();
+      setPipWindow(null);
+      return;
+    }
+
+    let win: Window | null = null;
+    const docPip = (window as unknown as { documentPictureInPicture?: DocumentPictureInPictureAPI })
+      .documentPictureInPicture;
+
+    try {
+      if (docPip) {
+        win = await docPip.requestWindow({ width: 210, height: 105 });
+      }
+    } catch {
+      win = null;
+    }
+
+    if (!win) {
+      win = window.open(
+        '',
+        'flowfocus-pip',
+        'popup=yes,width=210,height=105,menubar=no,toolbar=no,location=no,status=no,resizable=yes'
+      );
+    }
+
+    if (!win) return;
+
+    win.document.title = 'Flowmo Timer';
+    copyStylesToWindow(document, win.document);
+    win.document.body.innerHTML = '';
+    win.document.body.style.margin = '0';
+    win.document.body.style.overflow = 'hidden';
+    if (settings.theme === 'dark') {
+      win.document.documentElement.classList.add('dark');
+    } else {
+      win.document.documentElement.classList.remove('dark');
+    }
+    setPipWindow(win);
+  };
 
   // Update browser tab title with live timer
   useEffect(() => {
@@ -410,11 +511,13 @@ export function App() {
                 totalBreakSeconds={totalBreakSeconds}
                 showPauseButton={settings.showPauseButton}
                 selectedTask={selectedTask}
+                isPipOpen={Boolean(pipWindow && !pipWindow.closed)}
                 onStart={handleStart}
                 onPause={handlePause}
                 onStopFocus={handleStopFocus}
                 onSkipBreak={handleSkipBreak}
                 onOpenTaskPicker={() => setTaskPickerOpen(true)}
+                onTogglePip={handleTogglePip}
               />
             ) : (
               <TasksView
@@ -454,6 +557,29 @@ export function App() {
           onClose={() => setTaskPickerOpen(false)}
         />
       )}
+
+      {pipWindow &&
+        !pipWindow.closed &&
+        createPortal(
+          <PipTimerContent
+            phase={phase}
+            isRunning={isRunning}
+            elapsedFocusSeconds={elapsedFocusSeconds}
+            remainingBreakSeconds={remainingBreakSeconds}
+            totalBreakSeconds={totalBreakSeconds}
+            showPauseButton={settings.showPauseButton}
+            selectedTask={selectedTask}
+            onStart={handleStart}
+            onPause={handlePause}
+            onStopFocus={handleStopFocus}
+            onSkipBreak={handleSkipBreak}
+            onClose={() => {
+              if (!pipWindow.closed) pipWindow.close();
+              setPipWindow(null);
+            }}
+          />,
+          pipWindow.document.body
+        )}
     </div>
   );
 }

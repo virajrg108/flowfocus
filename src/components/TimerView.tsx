@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, Pause, Square, SkipForward, ChevronRight } from 'lucide-react';
+import { Play, Pause, Square, SkipForward, ChevronRight, PictureInPicture2 } from 'lucide-react';
 import { formatTimerDisplay } from '../utils/time';
 import type { FlowTask } from '../types';
 
@@ -13,11 +13,13 @@ interface TimerViewProps {
   totalBreakSeconds: number;
   showPauseButton: boolean;
   selectedTask: FlowTask | null;
+  isPipOpen: boolean;
   onStart: () => void;
   onPause: () => void;
   onStopFocus: () => void;
   onSkipBreak: () => void;
   onOpenTaskPicker: () => void;
+  onTogglePip: () => void;
 }
 
 export const TimerView: React.FC<TimerViewProps> = ({
@@ -28,40 +30,51 @@ export const TimerView: React.FC<TimerViewProps> = ({
   totalBreakSeconds,
   showPauseButton,
   selectedTask,
+  isPipOpen,
   onStart,
   onPause,
   onStopFocus,
   onSkipBreak,
   onOpenTaskPicker,
+  onTogglePip,
 }) => {
   const size = 290;
   const strokeWidth = 24;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
 
-  // Ring progress calculation
-  let dashOffset = circumference;
-  if (phase === 'focus') {
-    if (elapsedFocusSeconds > 0) {
-      const minuteProgress = (elapsedFocusSeconds % 60) / 60;
-      const ratio = minuteProgress === 0 ? 1 : minuteProgress;
-      dashOffset = circumference * (1 - ratio);
-    }
-  } else {
-    const ratio = totalBreakSeconds > 0 ? remainingBreakSeconds / totalBreakSeconds : 0;
-    dashOffset = circumference * (1 - Math.max(0, Math.min(1, ratio)));
-  }
+  // Ring progress calculation (only shown during break countdown)
+  const breakRatio =
+    phase === 'break' && totalBreakSeconds > 0
+      ? Math.max(0, Math.min(1, remainingBreakSeconds / totalBreakSeconds))
+      : 0;
+  const dashOffset = circumference * (1 - breakRatio);
 
   const displaySeconds = phase === 'focus' ? elapsedFocusSeconds : remainingBreakSeconds;
 
   return (
     <div
-      className="w-full max-w-[520px] rounded-xl py-10 px-6 flex flex-col items-center justify-center border transition-colors"
+      className="relative w-full max-w-[520px] rounded-xl py-10 px-6 flex flex-col items-center justify-center border transition-colors"
       style={{
         backgroundColor: 'var(--bg-card)',
         borderColor: 'var(--border-subtle)',
       }}
     >
+      {/* Pop-out / PiP Toggle Button */}
+      <button
+        type="button"
+        onClick={onTogglePip}
+        title={isPipOpen ? 'Close pop-out timer' : 'Open pop-out timer'}
+        aria-label={isPipOpen ? 'Close pop-out timer' : 'Open pop-out timer'}
+        className="absolute top-3.5 right-3.5 w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--bg-surface)]"
+        style={{
+          backgroundColor: isPipOpen ? 'var(--bg-surface)' : 'transparent',
+          color: isPipOpen ? 'var(--accent-soft)' : 'var(--text-muted)',
+        }}
+      >
+        <PictureInPicture2 className="w-4 h-4" />
+      </button>
+
       {/* Circular Timer Ring */}
       <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
         <svg width={size} height={size} className="-rotate-90">
@@ -73,21 +86,20 @@ export const TimerView: React.FC<TimerViewProps> = ({
             stroke="var(--ring-track)"
             strokeWidth={strokeWidth}
           />
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke="var(--accent-soft)"
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            style={{
-              transition: 'stroke-dashoffset 0.35s linear',
-              opacity: phase === 'focus' && elapsedFocusSeconds === 0 ? 0 : 1,
-            }}
-          />
+          {phase === 'break' && (
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke="var(--accent-soft)"
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              style={{ transition: 'stroke-dashoffset 0.35s linear' }}
+            />
+          )}
         </svg>
 
         {/* Center Content */}
